@@ -29,9 +29,12 @@ public actor MCPKit {
                 guard let entry = try ConfigReader.entry(in: ConfigReader.data(at: url), definition: definition, name: integration.name) else { return .disconnected }
                 let resources = try resources.get()
                 guard resources.commands.contains(entry.command) else { return .conflict }
+                guard try helperLinkIsCurrent(resources) else { return .outdated }
                 guard entry == desiredEntry(resources, definition: definition) else { return .outdated }
                 if let directory = skillDirectory(definition), try skillInstaller(resources).isOutdated(in: directory) { return .outdated }
                 return .connected
+            } catch MCPKitError.helperMissing(let helper) {
+                return .unavailable("Missing or non-executable helper at \(helper.path)")
             } catch { return .unavailable(error.localizedDescription) }
         }
     }
@@ -209,17 +212,30 @@ public actor MCPKit {
         ServerEntry(command: resources.link.path, args: integration.arguments, env: integration.env, type: definition.entry.type)
     }
 
-    private func updateHelperLink(_ resources: Resources) throws {
-        let helper = resources.helper
-        guard FileManager.default.isExecutableFile(atPath: helper.path) else { throw MCPKitError.helperMissing(helper) }
-        let link = resources.link
+    private func helperLinkIsCurrent(_ resources: Resources) throws -> Bool {
         let fm = FileManager.default
-        if (try? fm.destinationOfSymbolicLink(atPath: link.path)) == helper.path { return }
-        if fm.fileExists(atPath: link.path), (try? fm.destinationOfSymbolicLink(atPath: link.path)) == nil { throw CocoaError(.fileWriteFileExists) }
+        let helper = resources.helper
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: helper.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue, fm.isExecutableFile(atPath: helper.path) else {
+            throw MCPKitError.helperMissing(helper)
+        }
+        let path = resources.link.path
+        if let destination = try? fm.destinationOfSymbolicLink(atPath: path) {
+            return destination == helper.path
+        }
+        if fm.fileExists(atPath: path) { throw CocoaError(.fileWriteFileExists) }
+        return false
+    }
+
+    private func updateHelperLink(_ resources: Resources) throws {
+        guard try !helperLinkIsCurrent(resources) else { return }
+        let fm = FileManager.default
+        let link = resources.link
         try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
         let temporary = link.deletingLastPathComponent().appendingPathComponent(".mcp-kit-\(UUID())")
         defer { try? fm.removeItem(at: temporary) }
-        try fm.createSymbolicLink(at: temporary, withDestinationURL: helper)
+        try fm.createSymbolicLink(at: temporary, withDestinationURL: resources.helper)
         guard rename(temporary.path, link.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 }

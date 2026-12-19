@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 — 2026-12-19
+
+- Fix [#1](https://github.com/beshkenadze/mcp-kit/issues/1). `status()` now reports a missing or misdirected helper link as `outdated` and an unusable bundled executable as `unavailable`. Checking status leaves the filesystem untouched. `reconcile()` restores the link for all connected agents.
+
 ## 1.0.0 — 2026-12-19
 
 - Require macOS 15 and Swift 6.2.3 or later. Update the official Swift SDK for MCP from 0.12.1 to 1.0.0.

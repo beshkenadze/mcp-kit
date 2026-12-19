@@ -96,9 +96,10 @@ func reconcileDoesNothingBeforeTheFirstConnection(helperMissing: Bool) async thr
     let config = box.home.appendingPathComponent(".codex/config.toml")
     try box.write(String(decoding: fixture(.codex, "missing", "after", home: box.home, ext: "toml"), as: UTF8.self), to: config)
     let kit = box.kit()
-    #expect(await kit.status()[.codex] == .connected)
+    #expect(await kit.status()[.codex] == .outdated)
     try await kit.reconcile()
     #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: helperLink(box).path)) != nil)
+    #expect(await kit.status()[.codex] == .connected)
 }
 
 @Test(arguments: [AgentID.codex, .claudeCode])

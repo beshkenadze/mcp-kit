@@ -11,6 +11,76 @@ private func configuration(_ box: Sandbox, agent: AgentID) throws -> URL {
     return MCPEnvironment(home: box.home, bundleURL: box.bundle).expand(definition.config.path)
 }
 
+@Test(arguments: [false, true])
+func statusDetectsBrokenSharedCommandWithoutRepairingIt(wrongTarget: Bool) async throws {
+    let box = try Sandbox()
+    defer { try? box.cleanup() }
+    let files = FileManager.default
+    let kit = box.kit(desktopInstalled: true)
+    let link = helperLink(box)
+    let helper = box.integration.helper.resolve(in: box.bundle)
+    let agents: [AgentID] = [.codex, .claudeDesktop]
+    try files.createDirectory(at: box.home.appendingPathComponent(".codex"), withIntermediateDirectories: true)
+    for agent in agents {
+        #expect(await kit.status()[agent] == .disconnected)
+        try await kit.connect(agent)
+    }
+    let configs = try agents.map { try configuration(box, agent: $0) }
+    let before = try configs.map { try Data(contentsOf: $0) }
+    try files.removeItem(at: link)
+    let other = box.root.appendingPathComponent("another-cli")
+    if wrongTarget {
+        try files.copyItem(at: helper, to: other)
+        try files.createSymbolicLink(at: link, withDestinationURL: other)
+    }
+
+    let broken = await kit.status()
+    for agent in agents { #expect(broken[agent] == .outdated) }
+    #expect((try? files.destinationOfSymbolicLink(atPath: link.path)) == (wrongTarget ? other.path : nil))
+    #expect(try configs.map { try Data(contentsOf: $0) } == before)
+
+    try await kit.reconcile()
+    #expect(try files.destinationOfSymbolicLink(atPath: link.path) == helper.path)
+    #expect(try configs.map { try Data(contentsOf: $0) } == before)
+    for agent in agents { #expect(await kit.status()[agent] == .connected) }
+}
+
+@Test(arguments: [false, true])
+func statusRequiresAnExecutableBundledHelper(missing: Bool) async throws {
+    let box = try Sandbox()
+    defer { try? box.cleanup() }
+    let kit = box.kit(desktopInstalled: true)
+    try await kit.connect(.claudeDesktop)
+    let helper = box.integration.helper.resolve(in: box.bundle)
+    if missing {
+        try FileManager.default.removeItem(at: helper)
+    } else {
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: helper.path)
+    }
+    guard case .unavailable = await kit.status()[.claudeDesktop] else {
+        Issue.record("A broken bundled helper cannot be repaired by changing the link")
+        return
+    }
+    try await kit.disconnect(.claudeDesktop)
+    #expect(await kit.status()[.claudeDesktop] == .disconnected)
+}
+
+@Test func occupiedHelperPathIsUnavailableAndPreserved() async throws {
+    let box = try Sandbox()
+    defer { try? box.cleanup() }
+    let kit = box.kit(desktopInstalled: true)
+    try await kit.connect(.claudeDesktop)
+    let link = helperLink(box)
+    try FileManager.default.removeItem(at: link)
+    try box.write("unrelated", to: link)
+    guard case .unavailable = await kit.status()[.claudeDesktop] else {
+        Issue.record("A regular file must not be reported as a repairable link")
+        return
+    }
+    await #expect(throws: CocoaError.self) { try await kit.reconcile() }
+    #expect(try String(contentsOf: link, encoding: .utf8) == "unrelated")
+}
+
 @Test(arguments: AgentID.allCases)
 func conflictLeavesNoHelperLink(agent: AgentID) async throws {
     let box = try Sandbox()

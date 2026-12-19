@@ -9,7 +9,7 @@ MCPKit 1.0 uses the [official Swift SDK for MCP](https://github.com/modelcontext
 ## Installation
 
 ```swift
-.package(url: "https://github.com/beshkenadze/mcp-kit.git", from: "1.0.0")
+.package(url: "https://github.com/beshkenadze/mcp-kit.git", from: "1.0.1")
 ```
 
 Apps that still target macOS 14 can stay on MCPKit 0.4.0 with SDK 0.12.1.
@@ -163,7 +163,9 @@ try await kit.reconcile()
 
 Ownership is checked again inside the writer's `transform` against its current input bytes. If a legacy entry becomes foreign after `status()`, `connect()` or `reconcile()` throws `MCPKitError.conflict` and preserves that entry. Apps can rely on the kit's registry and writer instead of maintaining agent config paths or comparing file snapshots themselves.
 
-`status()` compares only owned fields and returns `agentNotFound`, `disconnected`, `connected`, `outdated`, `conflict`, or `unavailable(reason)`. Missing installed skills, older owned markers, and installed or bundled content changes are outdated. Markers without a content digest are outdated once and gain a digest during repair. A conflicting skill marker is unavailable and `connect` throws `skillConflict`. `reconcile()` repoints the helper only when a link already exists or an agent has an owned entry. It attempts every outdated integration before throwing the first error; disconnected agents stay disconnected. Call it when the app launches. Each operation resolves bundle metadata and the agent registry once, including operations spanning multiple agents.
+`status()` is read-only. For an owned entry, it checks the managed fields, the stable helper link, the bundled executable and any installed skills. A missing link or a link pointing elsewhere is `outdated`. Call `reconcile()` to repair it. A missing or non-executable bundled helper, or a regular file occupying the link path, is `unavailable(reason)`. Without a server entry, a detected agent stays `disconnected`.
+
+Missing installed skills, older owned markers, and installed or bundled content changes are outdated. Markers without a content digest are outdated once and gain a digest during repair. A conflicting skill marker is unavailable and `connect` throws `skillConflict`. `reconcile()` repoints the helper only when a link already exists or an agent has an owned entry. It attempts every outdated integration before throwing the first error. Call it when the app launches. Each operation resolves bundle metadata and the agent registry once, including operations spanning multiple agents.
 
 Config writes resolve symlinks and reread the target, preserve unrelated JSON values or TOML text, save `<target>.mcp-kit.bak`, preserve existing permissions (new files use `0600`), and rename a temporary file beside the target into place. When an entry already matches, connecting leaves the config byte-identical and neither creates nor updates its backup. Disconnect does not recreate a config that disappears before the writer reads it. Config symlinks stay intact. TOML edits preserve blank lines and comments between tables. Verification retries once using the latest file. There is no cross-process lock or rollback; a later `connect` or `reconcile` completes partial work. Unreadable files are left untouched, and TOML inline/dotted layouts for this server's owned fields throw `unsupportedLayout`. The TOML reader is deliberately scoped to stdio tables; unfamiliar syntax fails closed.
 
