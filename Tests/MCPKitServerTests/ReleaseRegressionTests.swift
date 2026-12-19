@@ -10,10 +10,10 @@ import MCPKitServer
         Tool("invalid", "Invalid structured output") { _ in try .structured([1, 2, 3]) }
     }
     try await withClient(server) { client, _ in
-        let result = try await client.send(CallTool.request(.init(name: "invalid"))).value
+        let result = try await client.callTool(name: "invalid")
         #expect(result.structuredContent == nil)
         #expect(result.isError == true)
-        #expect(result.content == [.text(text: "Structured output must be a JSON object", annotations: nil, _meta: nil)])
+        #expect(result.content == [.text("Structured output must be a JSON object")])
     }
 }
 
@@ -68,7 +68,7 @@ private struct ReusableInput: ToolInput {
             catch { message = (error as? any LocalizedError)?.errorDescription ?? String(describing: error) }
             let result = try await client.callTool(name: "check", arguments: arguments)
             #expect(result.isError == true)
-            #expect(result.content == [.text(text: message, annotations: nil, _meta: nil)])
+            #expect(result.content == [.text(message)])
         }
         let result = try await client.callTool(name: "check", arguments: valid)
         #expect(result.isError == false)
@@ -89,7 +89,7 @@ private struct NarrowIntegerInput: ToolInput { let value: Int8 }
             catch { message = (error as? any LocalizedError)?.errorDescription ?? String(describing: error) }
             let result = try await client.callTool(name: "narrow", arguments: arguments)
             #expect(result.isError == true)
-            #expect(result.content == [.text(text: message, annotations: nil, _meta: nil)])
+            #expect(result.content == [.text(message)])
         }
         try NarrowIntegerInput.validate(["value": 127])
         let result = try await client.callTool(name: "narrow", arguments: ["value": 127])

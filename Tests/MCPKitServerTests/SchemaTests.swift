@@ -45,7 +45,7 @@ struct Scalars: ToolInput {
             "uint": .int(1), "uint8": .int(8), "uint16": .int(16), "uint32": .int(32), "uint64": .int(64),
             "double": .double(1.5), "float": .double(2.5), "bool": .bool(true)
         ])
-        #expect(result.content == [.text(text: "hello", annotations: nil, _meta: nil)])
+        #expect(result.content == [.text("hello")])
     }
 }
 
@@ -89,7 +89,7 @@ struct Collections: ToolInput {
             "objects": .array([.object(["title": .string("child")])]),
             "labels": .object(["a": .string("label")]), "records": .object([:])
         ])
-        #expect(result.content == [.text(text: "child:5:label", annotations: nil, _meta: nil)])
+        #expect(result.content == [.text("child:5:label")])
     }
 }
 
@@ -119,9 +119,9 @@ struct EmptyArgs: ToolInput {}
             "type": .string("object"), "properties": .object([:]), "required": .array([]), "additionalProperties": .bool(false)
         ]))
         let result = try await client.callTool(name: "enum", arguments: ["format": .string("jpeg"), "formats": .array([])])
-        #expect(result.content == [.text(text: "jpeg", annotations: nil, _meta: nil)])
+        #expect(result.content == [.text("jpeg")])
         let empty = try await client.callTool(name: "empty")
-        #expect(empty.content == [.text(text: "empty", annotations: nil, _meta: nil)])
+        #expect(empty.content == [.text("empty")])
     }
 }
 

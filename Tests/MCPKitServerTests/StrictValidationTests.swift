@@ -34,7 +34,7 @@ private struct StringArguments: ToolInput {
             "text": .string(url), "choice": .string(url), "labels": ["custom": .string(url)]
         ])
         #expect(result.isError == false)
-        #expect(result.content == [.text(text: "\(url)|\(url)|\(url)", annotations: nil, _meta: nil)])
+        #expect(result.content == [.text("\(url)|\(url)|\(url)")])
     }
 }
 
@@ -88,7 +88,7 @@ private struct StringArguments: ToolInput {
         ] {
             let result = try await client.callTool(name: "configure", arguments: arguments)
             #expect(result.isError == false)
-            #expect(result.content == [.text(text: "accepted", annotations: nil, _meta: nil)])
+            #expect(result.content == [.text("accepted")])
         }
         let tools = try await client.listTools().tools
         for tool in tools { #expect(tool.inputSchema.objectValue?["additionalProperties"] == .bool(false)) }

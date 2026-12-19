@@ -1,21 +1,21 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2.3
 import PackageDescription
 
 let package = Package(
     name: "MCPKit",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "MCPKit", targets: ["MCPKit"]),
         .library(name: "MCPKitServer", targets: ["MCPKitServer"])
     ],
     dependencies: [
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.12.1")
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0")
     ],
     targets: [
         .target(
             name: "MCPKit",
             path: ".",
-            exclude: ["Tests", "docs", "spec/README.md", "spec/fixtures", "README.md", "CHANGELOG.md", "Sources/MCPKitServer", "Sources/ExampleHelper"],
+            exclude: ["Tests", "docs", "spec/README.md", "spec/fixtures", "README.md", "CHANGELOG.md", "LICENSE", "Sources/MCPKitServer", "Sources/ExampleHelper"],
             sources: ["Sources/MCPKit"],
             resources: [.copy("spec/agents.json")]
         ),

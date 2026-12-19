@@ -2,15 +2,17 @@
 
 [![CI](https://github.com/beshkenadze/mcp-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/beshkenadze/mcp-kit/actions/workflows/ci.yml)
 
-Swift 6 tools for shipping a bundled stdio MCP helper and connecting it, with skills, to Claude Code, Claude Desktop, and Codex. Requires macOS 14 or later; the integration app runs without App Sandbox.
+Swift tools for shipping a bundled stdio MCP helper and connecting it, with skills, to Claude Code, Claude Desktop, and Codex. Requires Swift 6.2.3 or later and macOS 15 or later. The integration app runs without App Sandbox.
 
-Version 0.4.0 adds opt-in adoption of legacy agent entries through `MCPIntegration.legacyCommands`, public input schema access and validation, and fixes for registration and skill freshness. It preserves the 0.3.0 public API. See [CHANGELOG.md](CHANGELOG.md).
+MCPKit 1.0 uses the [official Swift SDK for MCP](https://github.com/modelcontextprotocol/swift-sdk) 1.0. The MCPKit helper declarations below still work unchanged. If you use the re-exported SDK directly, see the [migration notes](CHANGELOG.md#100--2026-12-19).
 
 ## Installation
 
 ```swift
-.package(url: "https://github.com/beshkenadze/mcp-kit.git", from: "0.4.0")
+.package(url: "https://github.com/beshkenadze/mcp-kit.git", from: "1.0.0")
 ```
+
+Apps that still target macOS 14 can stay on MCPKit 0.4.0 with SDK 0.12.1.
 
 Then add `MCPKit` to the app target and `MCPKitServer` to the helper target:
 
@@ -24,7 +26,7 @@ Then add `MCPKit` to the app target and `MCPKitServer` to the helper target:
 | `MCPKit` | Your application | Register/disconnect the helper and install skills. No external dependencies. |
 | `MCPKitServer` | Your command-line helper | Declare tools, derive input schemas, decode calls, report progress, and serve stdio. Re-exports the official `MCP` SDK. |
 
-The package uses [swift-sdk](https://github.com/modelcontextprotocol/swift-sdk) `from: "0.12.1"`; the checked-in resolution is `0.12.1`. Only `MCPKitServer` depends on its `MCP` product. `ExampleHelper` is an executable target for the example and smoke checks, with only `MCPKitServer` as its dependency; it is not declared as a package product.
+Only `MCPKitServer` depends on the SDK's `MCP` product. It uses `Server.addTool` for discovery and dispatch and `HandlerContext.reportProgress` for request-scoped progress. MCPKitServer derives and validates each input schema before decoding arguments. `ExampleHelper` is an executable target for examples and smoke checks and depends only on `MCPKitServer`.
 
 ## Complete helper
 
@@ -171,6 +173,6 @@ Call `disconnectAll()` from the app's uninstall flow **before deleting the app**
 
 ## Verification
 
-Run `swift build` and `swift test`. Registration tests use `MCPEnvironment(home:bundleURL:)` with temporary directories; an injected environment detects no installed Desktop app unless its `applicationInstalled` closure says otherwise. `.live` uses Launch Services. Server tests use a real SDK `Client` and `InMemoryTransport`, including discovery annotations, structured results, schemas, strict input validation, constraint boundaries, errors, content, and progress. Structured-result checks use `client.send(CallTool.request(...))` to inspect the full SDK `CallTool.Result`. The registry and verified source links are in [spec/README.md](spec/README.md); portable before/after fixtures are in `spec/fixtures`.
+Run `swift build` and `swift test`. Registration tests use `MCPEnvironment(home:bundleURL:)` with temporary directories. An injected environment detects no installed Desktop app unless its `applicationInstalled` closure says otherwise. `.live` uses Launch Services. Server tests use a real SDK `Client` and `InMemoryTransport` to exercise handshake and stateless connections, discovery, structured results, schemas, strict input validation, constraint boundaries, errors, content, and progress. The registry and verified source links are in [spec/README.md](spec/README.md). Portable before/after fixtures are in `spec/fixtures`.
 
 The live smoke test is disabled by default. After building, `MCPKIT_LIVE=1 swift test --filter liveSmokeRegistersAHelperAndChecksAgentCLIs` opts in to **real Claude Code/Codex config writes**. It copies the built `ExampleHelper` into a temporary app, registers a unique server through `MCPKit`, requires `claude mcp get` to report **Connected**, verifies `codex mcp get` shows the helper, then disconnects on completion or failure. It installs no skills. **This live test was not run during implementation.**

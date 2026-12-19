@@ -19,12 +19,12 @@ actor ProgressRecorder {
         }
     }
     try await withClient(server) { client, _ in
-        await client.onNotification(ProgressNotification.self) { message in
+        await client.addNotificationHandler(for: ProgressNotification.self) { message in
             await recorder.append(message.params)
         }
         _ = try await client.callTool(name: "render", arguments: ["frame": .int(1)])
         #expect(await recorder.events.isEmpty)
-        for token: ProgressToken in [.string("job"), .integer(42)] {
+        for token: ProgressToken in [.string("job"), .number(42)] {
             _ = try await client.callTool(name: "render", arguments: ["frame": .int(7)], meta: .init(progressToken: token))
             let event = try #require(await recorder.events.last)
             #expect(event.progressToken == token)

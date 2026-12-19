@@ -39,11 +39,8 @@ enum SchemaValidator {
                 }
             }
         case "string":
-            switch value {
-            case .string, .data: break
-            default: throw fail("Expected string")
-            }
-            let count = value.description.unicodeScalars.count
+            guard let string = value.stringValue else { throw fail("Expected string") }
+            let count = string.unicodeScalars.count
             if let minimum = fields["minLength"]?.intValue, count < minimum {
                 throw fail("Must contain at least \(minimum) characters")
             }
@@ -51,15 +48,15 @@ enum SchemaValidator {
                 throw fail("Must contain at most \(maximum) characters")
             }
         case "integer", "number":
-            guard let number = Double(value), number.isFinite,
+            guard let number = value.numberValue, number.isFinite,
                   type != "integer" || number.rounded(.towardZero) == number else {
                 throw fail("Expected \(type)")
             }
-            if let minimum = fields["minimum"].flatMap({ Double($0) }),
+            if let minimum = fields["minimum"]?.numberValue,
                compare(number, integer: value.intValue, to: minimum) == .orderedAscending {
                 throw fail("Must be at least \(minimum)")
             }
-            if let maximum = fields["maximum"].flatMap({ Double($0) }),
+            if let maximum = fields["maximum"]?.numberValue,
                compare(number, integer: value.intValue, to: maximum) == .orderedDescending {
                 throw fail("Must be at most \(maximum)")
             }
@@ -68,8 +65,7 @@ enum SchemaValidator {
         default:
             throw fail("Unsupported schema type '\(type)'")
         }
-        let enumValue: Value = if case .data = value { .string(value.description) } else { value }
-        if let allowed = fields["enum"]?.arrayValue, !allowed.contains(enumValue) {
+        if let allowed = fields["enum"]?.arrayValue, !allowed.contains(value) {
             throw fail("Expected one of \(allowed)")
         }
     }

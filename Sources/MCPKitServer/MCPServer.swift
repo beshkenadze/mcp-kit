@@ -1,16 +1,10 @@
 import Foundation
 
 public struct ToolOutput: Sendable {
-    let contents: [MCP.Tool.Content]
-    let structuredContent: Value?
-
-    private init(contents: [MCP.Tool.Content], structuredContent: Value? = nil) {
-        self.contents = contents
-        self.structuredContent = structuredContent
-    }
+    fileprivate let result: CallTool.Result
 
     public static func text(_ text: String) -> Self {
-        Self(contents: [.text(text: text, annotations: nil, _meta: nil)])
+        Self(result: .text(text))
     }
 
     public static func json(_ value: some Encodable) throws -> Self {
@@ -22,31 +16,27 @@ public struct ToolOutput: Sendable {
         let data = try JSONEncoder().encode(value)
         let structured = try JSONDecoder().decode(Value.self, from: data)
         guard structured.objectValue != nil else { throw MCPKitServerError.invalidStructuredOutput }
-        return Self(
-            contents: [.text(text: text ?? String(decoding: data, as: UTF8.self), annotations: nil, _meta: nil)],
+        return Self(result: .init(
+            content: [.text(text ?? String(decoding: data, as: UTF8.self))],
             structuredContent: structured
-        )
+        ))
     }
 
     public static func image(_ data: Data, mimeType: String) -> Self {
-        Self(contents: [.image(data: data.base64EncodedString(), mimeType: mimeType, annotations: nil, _meta: nil)])
+        Self(result: .image(data, mimeType: mimeType))
     }
 
     public static func content(_ content: [MCP.Tool.Content]) -> Self {
-        Self(contents: content)
+        Self(result: .init(content: content))
     }
 }
 
 public struct ToolContext: Sendable {
-    let server: Server?
-    let progressToken: ProgressToken?
+    fileprivate let context: Server.HandlerContext
 
     public func progress(_ progress: Double, total: Double? = nil, message: String? = nil) async {
-        guard let server, let progressToken else { return }
         do {
-            try await server.notify(ProgressNotification.message(.init(
-                progressToken: progressToken, progress: progress, total: total, message: message
-            )))
+            try await context.reportProgress(progress, total: total, message: message)
         } catch {
             FileHandle.standardError.write(Data("MCPKitServer progress: \(error.localizedDescription)\n".utf8))
         }
@@ -58,14 +48,15 @@ public struct Tool: Sendable {
     let description: String
     let annotations: MCP.Tool.Annotations
     let schema: @Sendable () throws -> Value
-    let invoke: @Sendable (CallTool.Parameters, ToolContext) async throws -> ToolOutput
+    typealias Handler = @Sendable ([String: Value], ToolContext) async throws -> ToolOutput
+    let invoke: Handler
 
     public init(
         _ name: String,
         _ description: String,
         handler: @escaping @Sendable (ToolContext) async throws -> ToolOutput
     ) {
-        self.init(name, description, annotations: nil, handler: handler)
+        self.init(name, description, annotations: [], handler: handler)
     }
 
     public init(
@@ -90,7 +81,7 @@ public struct Tool: Sendable {
         input: Input.Type,
         handler: @escaping @Sendable (Input) async throws -> ToolOutput
     ) {
-        self.init(name, description, input: input, annotations: nil, handler: handler)
+        self.init(name, description, input: input, annotations: [], handler: handler)
     }
 
     public init<Input: ToolInput>(
@@ -109,7 +100,7 @@ public struct Tool: Sendable {
         input: Input.Type,
         handler: @escaping @Sendable (Input, ToolContext) async throws -> ToolOutput
     ) {
-        self.init(name, description, input: input, annotations: nil, handler: handler)
+        self.init(name, description, input: input, annotations: [], handler: handler)
     }
 
     public init<Input: ToolInput>(
@@ -123,9 +114,8 @@ public struct Tool: Sendable {
         self.description = description
         self.annotations = annotations
         schema = { try input.inputSchema() }
-        invoke = { params, context in
-            let arguments = try input.decodeArguments(params.arguments ?? [:])
-            return try await handler(arguments, context)
+        invoke = { arguments, context in
+            try await handler(input.decodeArguments(arguments), context)
         }
     }
 }
@@ -137,8 +127,7 @@ public enum ToolBuilder {
 
 public struct MCPServer: Sendable {
     private let server: Server
-    private let tools: [Tool]
-    private let definitions: [MCP.Tool]
+    private let tools: [(definition: MCP.Tool, invoke: Tool.Handler)]
 
     public init(
         name: String,
@@ -151,38 +140,38 @@ public struct MCPServer: Sendable {
         for tool in declarations {
             guard names.insert(tool.name).inserted else { throw MCPKitServerError.duplicateTool(tool.name) }
         }
-        self.tools = declarations
-        definitions = try declarations.map { tool in
+        self.tools = try declarations.map { tool in
             do {
-                return MCP.Tool(
+                let definition = MCP.Tool(
                     name: tool.name, description: tool.description,
                     inputSchema: try tool.schema(), annotations: tool.annotations
                 )
+                return (definition, tool.invoke)
+            } catch {
+                throw MCPKitServerError.unsupportedInput(tool: tool.name, reason: error.localizedDescription)
             }
-            catch { throw MCPKitServerError.unsupportedInput(tool: tool.name, reason: error.localizedDescription) }
         }
         server = Server(name: name, version: version, instructions: instructions, capabilities: .init(tools: .init()))
     }
 
     public func start(transport: any Transport) async throws {
-        let tools = tools
-        let definitions = definitions
-        let server = server
-        await server.withMethodHandler(ListTools.self) { _ in
-            .init(tools: definitions)
-        }
-        await server.withMethodHandler(CallTool.self) { [weak server] params in
-            guard let index = tools.firstIndex(where: { $0.name == params.name }) else {
-                throw MCPError.invalidParams("Unknown tool: \(params.name)")
+        // The SDK installs the tools handlers only on the first addTool call.
+        if tools.isEmpty {
+            await server.setHandler(for: ListTools.self) { _, _ in .init(tools: []) }
+            await server.setHandler(for: CallTool.self) { _, _ in
+                throw MCPError.invalidParams("No tools are registered")
             }
-            do {
-                try SchemaValidator.validate(.object(params.arguments ?? [:]), against: definitions[index].inputSchema)
-                let context = ToolContext(server: server, progressToken: params._meta?.progressToken)
-                let output = try await tools[index].invoke(params, context)
-                return .init(content: output.contents, structuredContent: output.structuredContent, isError: false)
-            } catch {
-                let description = (error as? any LocalizedError)?.errorDescription ?? String(describing: error)
-                return .init(content: ToolOutput.text(description).contents, isError: true)
+        }
+        for (definition, invoke) in tools {
+            await server.addTool(definition) { arguments, context in
+                do {
+                    try SchemaValidator.validate(.object(arguments), against: definition.inputSchema)
+                    return try await invoke(arguments, ToolContext(context: context)).result
+                } catch let error as CancellationError {
+                    throw error
+                } catch {
+                    return .error((error as? any LocalizedError)?.errorDescription ?? String(describing: error))
+                }
             }
         }
         try await server.start(transport: transport)
@@ -192,8 +181,8 @@ public struct MCPServer: Sendable {
 
     public func runStdio() async throws {
         try await start(transport: StdioTransport())
-        await withTaskCancellationHandler {
-            await server.waitUntilCompleted()
+        try await withTaskCancellationHandler {
+            try await server.waitUntilFinished()
         } onCancel: {
             Task { await server.stop() }
         }

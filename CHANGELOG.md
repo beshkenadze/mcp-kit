@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0 — 2026-12-19
+
+- Require macOS 15 and Swift 6.2.3 or later. Update the official Swift SDK for MCP from 0.12.1 to 1.0.0.
+- Use the SDK tool registry and request-scoped progress reporting. Keep MCPKit's tool initializers, schema validation, field diagnostics, and output factories.
+- When using the re-exported SDK directly, use `[]` for empty annotations, `.text("hello")` for text blocks, and raw `Data` for image and audio blocks. Swift metadata labels now use `meta:`. The wire format still uses `_meta`.
+- Use `client.callTool(name:arguments:)` to read the full `CallTool.Result`, including `structuredContent`. Use `Value.numberValue` for numeric input. Data URLs remain strings.
+
 ## 0.4.0 — 2026-11-09
 
 - Add `MCPIntegration.legacyCommands: [String] = []` for exact command paths written by an app's previous installer. Preserve the original initializer and default ownership behavior.

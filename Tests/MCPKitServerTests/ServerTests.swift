@@ -4,10 +4,11 @@ import MCPKitServer
 
 func withClient(
     _ server: MCPServer,
-    _ body: (Client, Initialize.Result) async throws -> Void
+    protocolMode: Client.ProtocolMode = .automatic,
+    _ body: (Client, Client.ConnectionInfo) async throws -> Void
 ) async throws {
-    let transports = await InMemoryTransport.createConnectedPair()
-    let client = Client(name: "tests", version: "1")
+    let transports = InMemoryTransport.makePair()
+    let client = Client(name: "tests", version: "1", configuration: .init(protocolMode: protocolMode))
     try await server.start(transport: transports.server)
     do {
         let initialized = try await client.connect(transport: transports.client)
@@ -26,8 +27,8 @@ func withClient(
         Tool("ping", "Health check") { _ in .text("pong") }
     }
     try await withClient(server) { client, initialized in
-        #expect(initialized.serverInfo.name == "example")
-        #expect(initialized.serverInfo.version == "1")
+        #expect(initialized.serverInfo?.name == "example")
+        #expect(initialized.serverInfo?.version == "1")
         #expect(initialized.instructions == "Use ping.")
         #expect(initialized.capabilities.tools != nil)
         #expect(initialized.capabilities.resources == nil)
@@ -43,7 +44,38 @@ func withClient(
         ]))
         let result = try await client.callTool(name: "ping")
         #expect(result.isError == false)
-        #expect(result.content == [.text(text: "pong", annotations: nil, _meta: nil)])
+        #expect(result.content == [.text("pong")])
+    }
+}
+
+@Test func emptyServerStillListsTools() async throws {
+    let server = try MCPServer(name: "empty", version: "1") {}
+    try await withClient(server) { client, initialized in
+        #expect(initialized.capabilities.tools != nil)
+        let list = try await client.listTools()
+        #expect(list.tools.isEmpty)
+        do {
+            _ = try await client.callTool(name: "unknown")
+            Issue.record("Expected a protocol error")
+        } catch let error as MCPError {
+            #expect(error.code == -32602)
+        }
+    }
+}
+
+@Test func restartingServerPreservesToolOrderAndHandlers() async throws {
+    let server = try MCPServer(name: "restart", version: "1") {
+        Tool("second", "Second") { _ in .text("two") }
+        Tool("first", "First") { _ in .text("one") }
+    }
+    for mode: Client.ProtocolMode in [.handshake, .stateless(version: "2026-07-28")] {
+        try await withClient(server, protocolMode: mode) { client, connection in
+            #expect(connection.isStateless == (mode != .handshake))
+            let list = try await client.listTools()
+            #expect(list.tools.map(\.name) == ["second", "first"])
+            let result = try await client.callTool(name: "first")
+            #expect(result.content == [.text("one")])
+        }
     }
 }
 
@@ -65,7 +97,7 @@ struct CallArgs: ToolInput { let frame: Int }
         for name in ["context", "input", "full"] {
             let result = try await client.callTool(name: name, arguments: name == "context" ? nil : ["frame": 1])
             #expect(result.isError == false)
-            #expect(result.content == [.text(text: name, annotations: nil, _meta: nil)])
+            #expect(result.content == [.text(name)])
         }
     }
 }
@@ -118,7 +150,7 @@ struct HandlerFailure: LocalizedError {
         }
         let failure = try await client.callTool(name: "fail")
         #expect(failure.isError == true)
-        #expect(failure.content == [.text(text: "Render failed", annotations: nil, _meta: nil)])
+        #expect(failure.content == [.text("Render failed")])
         do {
             _ = try await client.callTool(name: "unknown")
             Issue.record("Expected a protocol error")
@@ -140,8 +172,7 @@ struct JSONPayload: Encodable { let frame: Int; let label: String }
     try await withClient(server) { client, _ in
         let expected: Value = .object(["frame": .int(3), "label": .string("hello")])
         for name in ["automatic", "caption", "empty"] {
-            let request = try await client.send(CallTool.request(.init(name: name)))
-            let result = try await request.value
+            let result = try await client.callTool(name: name)
             #expect(result.structuredContent == expected)
             #expect(result.isError == false)
             #expect(result.content.count == 1)
@@ -162,8 +193,8 @@ struct JSONPayload: Encodable { let frame: Int; let label: String }
 @Test func outputFormatsPreserveTheirContent() async throws {
     let bytes = Data([0, 1, 2, 255])
     let raw: [MCP.Tool.Content] = [
-        .audio(data: "YWJj", mimeType: "audio/wav", annotations: nil, _meta: .init(additionalFields: ["source": .string("raw")])),
-        .text(text: "caption", annotations: nil, _meta: nil)
+        .audio(Data("abc".utf8), mimeType: "audio/wav", meta: ["source": "raw"]),
+        .text("caption")
     ]
     let server = try MCPServer(name: "outputs", version: "1") {
         Tool("json", "JSON") { _ in try .json(JSONPayload(frame: 3, label: "hello")) }
@@ -179,7 +210,7 @@ struct JSONPayload: Encodable { let frame: Int; let label: String }
         #expect(try JSONDecoder().decode(Value.self, from: Data(text.utf8)) == .object(["frame": .int(3), "label": .string("hello")]))
         #expect(json.isError == false)
         let image = try await client.callTool(name: "image")
-        #expect(image.content == [.image(data: bytes.base64EncodedString(), mimeType: "image/png", annotations: nil, _meta: nil)])
+        #expect(image.content == [.image(bytes, mimeType: "image/png")])
         let content = try await client.callTool(name: "raw")
         #expect(content.content == raw)
     }
@@ -212,7 +243,7 @@ private enum UndescribedError: LocalizedError { case missingDescription }
         ] {
             let result = try await client.callTool(name: name)
             #expect(result.isError == true)
-            #expect(result.content == [.text(text: expected, annotations: nil, _meta: nil)])
+            #expect(result.content == [.text(expected)])
         }
     }
 }
