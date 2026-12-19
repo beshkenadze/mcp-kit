@@ -2,16 +2,69 @@
 
 [![CI](https://github.com/beshkenadze/mcp-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/beshkenadze/mcp-kit/actions/workflows/ci.yml)
 
-Give Claude Code, Claude Desktop and Codex access to tools in your macOS app.
+**Add a Connect button for Claude Code, Claude Desktop and Codex to your macOS app.**
+Users choose an agent in your app. They do not need to find a helper executable or edit JSON or TOML.
 
-Your app registers a command-line helper with each agent you select.
-The agent starts the helper and sends requests through standard input and output (stdio).
-The helper runs a local Model Context Protocol (MCP) server. It needs no HTTP port.
+## What does MCPKit add to the Swift SDK?
+
+The [Swift SDK for MCP](https://github.com/modelcontextprotocol/swift-sdk) implements the Model Context Protocol (MCP).
+MCPKit manages the settings that tell each agent how to start your helper.
+
+| Feature | Swift SDK | MCPKit |
+| --- | :---: | :---: |
+| Serve tools over stdio | + | + |
+| Derive schemas from `Decodable` inputs | − | + |
+| Register a helper with Claude and Codex | − | + |
+| Detect conflicts and save backups | − | + |
+| Check registration and helper links | − | + |
+| Repair links after the app moves | − | + |
+| Install local skills for Claude Code and Codex | − | + |
+| Disconnect one agent and preserve shared files | − | + |
+
+`+` Built in · `−` Requires custom code
+
+If users manage their own settings, the SDK alone may be enough.
+You provide the interface, the tool logic and the access rules in either case.
+
+## Connect an existing server
+
+Define the helper path once in your app. The agent starts the helper over stdio. No HTTP port is necessary.
+
+```swift
+import MCPKit
+
+let kit = MCPKit(MCPIntegration(
+    name: "filmcraft",
+    displayName: "FilmCraft",
+    helper: .bundled("Contents/Helpers/filmcraft-cli")
+))
+```
+
+When the user confirms the connection, call one method.
+
+```swift
+let result = try await kit.connect(.codex)
+```
+
+For Claude Code or Claude Desktop, use `.claudeCode` or `.claudeDesktop`.
+MCPKit writes the [format each agent expects](spec/README.md#read-the-entries).
+It preserves unrelated settings and reports a conflict if another command uses the same name.
+
+## What happens when the user moves the app?
+
+Suppose the user connects two agents while FilmCraft is in Downloads.
+The user then moves FilmCraft to Applications. A command that points directly into Downloads now fails.
+
+MCPKit gives both agents the same stable link.
+Call `try await kit.reconcile()` when your app starts.
+MCPKit redirects the link to the new helper location. Neither agent needs a new configuration.
+
+See the [app integration guide](docs/integration.md#respond-to-user-actions) for the code behind each action.
 
 ## Try FilmCraft
 
-[FilmCraft](Examples/FilmCraft/README.md) shows how a SwiftUI app and an agent can use the same helper.
-Choose a frame of Alpine Lake. The helper draws the frame and returns a PNG or JPEG image.
+[FilmCraft](Examples/FilmCraft/README.md) lets you test both sides of the connection without an installed agent.
+The preview calls the real helper. **Practice** uses temporary agent files.
 
 ![FilmCraft shows a frame of Alpine Lake and three practice agents.](docs/filmcraft.png)
 
@@ -22,14 +75,16 @@ Use macOS 15 or later and Swift 6.2.3 or later. Run these commands from the repo
 open .build/demo/FilmCraft.app
 ```
 
-1. Keep **Practice** selected. This mode uses temporary files.
-2. Select frame **120**.
-3. Click **Render**. Check the frame number below the image.
-4. Click **Connect** beside Codex.
-5. Click **Remove test link**. The Codex status changes to **Needs repair**.
-6. Click **Repair**. The status changes to **Connected**.
+1. Keep **Practice** selected.
+2. Click **Connect** beside Codex.
+3. Click **Connect** beside Claude Desktop.
+4. Click **Remove test link**. Both agents now show **Needs repair**.
+5. Click **Repair** once. Both agents show **Connected**. Claude Code stays disconnected.
 
-Practice works without an installed agent. To use an installed agent, follow the [connection procedure](Examples/FilmCraft/README.md#connect-an-installed-agent).
+To see what a user can do next, [connect an installed agent](Examples/FilmCraft/README.md#connect-an-installed-agent).
+Restart the agent. Ask it to render a frame while FilmCraft is closed.
+
+> Use FilmCraft to render frame 120 of Alpine Lake as a PNG. Show the image.
 
 ## Add MCPKit to your app
 

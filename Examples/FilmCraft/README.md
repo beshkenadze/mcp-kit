@@ -1,7 +1,13 @@
 # FilmCraft
 
-FilmCraft previews one frame of a 10-second clip. The clip has 240 frames at 24 frames per second.
-The app and external agents use the same three tools.
+FilmCraft shows how to give an agent a tool from your macOS app.
+The user clicks **Connect** in FilmCraft. After a restart, the agent can render a frame even when FilmCraft is closed.
+
+The [app](App/Connections.swift) declares the command once.
+MCPKit writes the correct settings for each agent and repairs the shared command if the app moves.
+To see this without changing your settings, [test a broken link](#test-a-broken-link) in Practice.
+
+The [helper](../../Sources/ExampleHelper/ExampleHelper.swift) serves three tools for a 10-second clip at 24 frames per second.
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
