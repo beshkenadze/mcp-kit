@@ -29,3 +29,7 @@ jobs:
         run: swift build -Xswiftc -warnings-as-errors
       - name: Test
         run: swift test -Xswiftc -warnings-as-errors
+      - name: Check FilmCraft over stdio with temporary agent files
+        run: |
+          ./Examples/FilmCraft/build.sh
+          .build/demo/FilmCraft.app/Contents/MacOS/FilmCraft --check

@@ -1,26 +1,118 @@
-# Agent registry and fixtures
+# Agent files and test fixtures
 
-Verified on 2026-11-07, before implementation. `agents.json` is the runtime source of agent paths, detection rules, configuration keys, entry templates, skill locations, and restart hints. SwiftPM ships that file directly as a resource; there is no second registry copy.
+[agents.json](agents.json) defines how MCPKit detects agents and writes their settings.
+SwiftPM copies this file into the MCPKit resource bundle.
+MCPKit reads the same registry in the app and in tests.
 
-## Verified facts
+## Find the agent files
 
-| Agent | Verified user configuration |
+In this guide, `~` means the home directory in `MCPEnvironment`.
+The [FilmCraft demo](../Examples/FilmCraft/README.md) uses a temporary directory in Practice.
+In **Installed agents**, it uses your home directory.
+
+| Agent | Detection rule | Configuration file | Skill directory |
+| --- | --- | --- | --- |
+| Claude Code | Either `~/.claude.json` or `~/.claude` exists. | `~/.claude.json` | `~/.claude/skills` |
+| Claude Desktop | Launch Services finds `com.anthropic.claudefordesktop`. | `~/Library/Application Support/Claude/claude_desktop_config.json` | None. Desktop manages skills in the cloud. |
+| Codex | `~/.codex` exists. | `~/.codex/config.toml` | `~/.agents/skills` |
+
+An injected environment reports no installed desktop app unless you supply `applicationInstalled`.
+The live environment uses Launch Services. MCPKit does not run an agent CLI to detect it.
+
+## Read the entries
+
+FilmCraft uses the server name `filmcraft`.
+The examples use the home directory `/Users/demo`. MCPKit writes the actual absolute path on your Mac.
+
+### Claude Code
+
+MCPKit writes the entry under the top-level `mcpServers` key.
+It leaves project entries under `projects` unchanged.
+
+```json
+{
+  "mcpServers": {
+    "filmcraft": {
+      "type": "stdio",
+      "command": "/Users/demo/Library/Application Support/app.filmcraft.demo/mcp-kit/bin/filmcraft",
+      "args": [],
+      "env": {}
+    }
+  }
+}
+```
+
+### Claude Desktop
+
+MCPKit uses the same JSON structure but omits the optional `type` key.
+Desktop also accepts `"type": "stdio"`.
+Restart Claude Desktop after you change its configuration.
+
+### Codex
+
+MCPKit writes a TOML table for the command.
+If you specify environment variables, MCPKit writes their string values under `[mcp_servers.filmcraft.env]`.
+FilmCraft has no environment variables.
+
+```toml
+[mcp_servers.filmcraft]
+command = "/Users/demo/Library/Application Support/app.filmcraft.demo/mcp-kit/bin/filmcraft"
+args = []
+```
+
+MCPKit manages `command`, `args`, `env` and the transport type where the registry specifies one.
+It preserves other fields and subtables on owned entries.
+The TOML reader supports explicit stdio tables.
+An inline table or a dotted key for a managed field can cause `unsupportedLayout`.
+MCPKit leaves unreadable configurations unchanged. See [ownership and repair](../docs/integration.md#check-the-connection).
+
+## Test isolation
+
+Run `swift test` from the repository root.
+The registration tests use temporary directories. The server tests use an SDK client and `InMemoryTransport`.
+The [FilmCraft check](../Examples/FilmCraft/README.md#check-the-app-without-a-window) also tests the packaged executable over stdio.
+
+**Important** — The optional live test writes to your actual Claude Code and Codex files.
+Use it only if you intend to change those files. Install both agent CLIs first.
+
+```sh
+swift build
+MCPKIT_LIVE=1 swift test --filter liveSmokeRegistersAHelperAndChecksAgentCLIs
+```
+
+The [live test](../Tests/MCPKitTests/LiveSmokeTests.swift) registers a unique server name without skills.
+It checks the connection with `claude mcp get` and the command with `codex mcp get`.
+It attempts to disconnect both agents after the test, including on failure.
+
+## Compare the fixtures
+
+Each [fixture](fixtures) has a `before` directory and an `after` directory.
+The path format is `fixtures/<agent>/<case>/{before,after}`.
+A `.absent` file indicates that no configuration exists.
+The tests substitute a temporary home directory for `$HOME`.
+
+The fixtures use a different app bundle from the interactive demo.
+
+| Field | Fixture value |
 | --- | --- |
-| Claude Code | User scope is the top-level `mcpServers` object in `~/.claude.json`, distinct from project-local entries under `projects`. A stdio entry has `type: "stdio"`, `command`, `args` (string array), and `env` (string dictionary). Personal skills live at `~/.claude/skills/<name>/SKILL.md`. |
-| Claude Desktop | macOS config is `~/Library/Application Support/Claude/claude_desktop_config.json`, under `mcpServers`. The portable stdio shape is `command`, `args`, `env`. **`type: "stdio"` is accepted**, rather than rejected: Anthropic's current Claude Code documentation explicitly includes it in its Desktop example. The kit omits this optional key, as the approved design requests. Desktop must restart after config changes. Its macOS bundle identifier is `com.anthropic.claudefordesktop`. |
-| Codex | User config is `~/.codex/config.toml`. A stdio server uses `[mcp_servers.<name>]` with `command` and `args`; explicit variables go under `[mcp_servers.<name>.env]` as string values. No transport discriminator is necessary. User skills live at `$HOME/.agents/skills/<name>/SKILL.md`. |
+| Name | `filmcraft` |
+| Bundle ID | `app.filmcraft` |
+| Arguments | `["mcp"]` |
+| Environment | `{"MODE":"test"}` |
 
-Sources:
+Tests compare JSON values and exact TOML bytes.
+Conflict cases and invalid files must retain the original input.
+Only the Codex fixtures test TOML comments.
 
-- [Claude Code MCP scopes and JSON configuration](https://code.claude.com/docs/en/mcp#mcp-installation-scopes), including the [stdio JSON and Desktop examples](https://code.claude.com/docs/en/mcp#use-claude-code-as-an-mcp-server).
-- [Claude Code personal skill locations](https://code.claude.com/docs/en/skills#choose-where-skills-load).
-- [Official MCP Desktop setup guide](https://modelcontextprotocol.io/docs/develop/connect-local-servers): config location, stdio command/args/env, restart requirement.
-- [Claude Desktop distribution](https://claude.ai/download). Bundle identifier additionally checked directly in `/Applications/Claude.app/Contents/Info.plist` (`CFBundleIdentifier`), installed version 4.16336.0. No user configuration was read.
-- [Official Codex MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), especially “config.toml examples” and stdio settings.
-- [Official Codex skill locations](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills).
+## Registry sources
 
-No required design changes follow from these facts. Desktop's optional `type` support clarifies the design's omission; the emitted entry stays unchanged.
+The project checked these references on 7 November 2026.
+It also checked the bundle ID in Claude Desktop 4.16336.0 without reading user settings.
 
-## Golden fixture contract
-
-`fixtures/<agent>/<case>/{before,after}` contains complete config files. Missing-file cases use `.absent` instead of a config in `before`. `$HOME` is replaced with the isolated test home. The example integration is `filmcraft`, bundle ID `app.filmcraft`, arguments `["mcp"]`, environment `{"MODE":"test"}`. JSON is compared semantically; TOML is compared byte-for-byte. Conflict and broken-file cases leave the input unchanged. TOML comments are a Codex-only case.
+- [Claude Code configuration scopes](https://code.claude.com/docs/en/mcp#mcp-installation-scopes)
+- [Claude Code and Desktop examples](https://code.claude.com/docs/en/mcp#use-claude-code-as-an-mcp-server)
+- [Claude Code skills](https://code.claude.com/docs/en/skills#choose-where-skills-load)
+- [Local MCP servers in Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers)
+- [Claude Desktop download](https://claude.ai/download)
+- [Codex MCP settings](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+- [Codex skills](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)
